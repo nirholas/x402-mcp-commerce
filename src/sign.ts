@@ -10,7 +10,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const DEFAULT_DEV_SECRET = "x402-mcp-commerce-dev-secret-change-me";
 
 export function signingSecret(): string {
-  return process.env.SIGNING_SECRET ?? DEFAULT_DEV_SECRET;
+  return process.env.SIGNING_SECRET || DEFAULT_DEV_SECRET;
 }
 
 /** Deterministic JSON: object keys sorted recursively, no whitespace. */

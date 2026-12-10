@@ -54,6 +54,14 @@ export const caps = {
 
 const ledger: LedgerEntry[] = [];
 let spentUsd = 0;
+/** Payments that passed the cap check and are still in flight, so parallel calls cannot all fit under one cap. */
+let reservedUsd = 0;
+let reservedCalls = 0;
+
+/** A claim on the caps for one in-flight paid call. Release it when the call ends, whatever the outcome. */
+export interface Reservation {
+  release(): void;
+}
 
 export function evmAccount() {
   const pk = process.env.PRIVATE_KEY;
@@ -84,12 +92,17 @@ export function priceUsd(price: string): number | null {
  * Called before signing. `amountUsd` comes from the upstream 402 when we have
  * it, or the registry's price hint otherwise; `null` means "unknown", which is
  * checked against the per-call cap as if it were the full cap.
+ *
+ * On success it returns a reservation: the amount and the call slot stay held
+ * against the caps until `release()`, so two calls running at once cannot both
+ * pass a session cap that only has room for one. Release it in a `finally`,
+ * just before `record()` on success.
  */
-export function assertWithinCaps(tool: string, amountUsd: number | null): void {
+export function assertWithinCaps(tool: string, amountUsd: number | null): Reservation {
   if (caps.allowedTools.length && !caps.allowedTools.includes(tool)) {
     throw new CapExceeded("TOOL_NOT_ALLOWED", `tool "${tool}" is not in ALLOWED_TOOLS`);
   }
-  if (ledger.length >= caps.calls) {
+  if (ledger.length + reservedCalls >= caps.calls) {
     throw new CapExceeded("CALL_CAP", `paid-call cap reached (MAX_CALLS=${caps.calls})`);
   }
   const amount = amountUsd ?? caps.perCallUsd;
@@ -99,14 +112,26 @@ export function assertWithinCaps(tool: string, amountUsd: number | null): void {
       `this call costs $${amount} which exceeds MAX_PER_CALL_USD=$${caps.perCallUsd}`,
     );
   }
-  if (spentUsd + amount > caps.sessionUsd) {
+  if (spentUsd + reservedUsd + amount > caps.sessionUsd) {
     throw new CapExceeded(
       "SESSION_CAP",
-      `spending $${amount} would exceed MAX_SESSION_USD=$${caps.sessionUsd} (already spent $${spentUsd.toFixed(6)})`,
+      `spending $${amount} would exceed MAX_SESSION_USD=$${caps.sessionUsd} (already spent $${spentUsd.toFixed(6)}, $${reservedUsd.toFixed(6)} in flight)`,
     );
   }
+  reservedUsd += amount;
+  reservedCalls += 1;
+  let released = false;
+  return {
+    release() {
+      if (released) return;
+      released = true;
+      reservedUsd = Math.max(0, reservedUsd - amount);
+      reservedCalls = Math.max(0, reservedCalls - 1);
+    },
+  };
 }
 
+/** Add a settled payment to the ledger. Release the call's reservation first so it is not counted twice. */
 export function record(entry: LedgerEntry): void {
   ledger.push(entry);
   spentUsd += entry.amountUsd;

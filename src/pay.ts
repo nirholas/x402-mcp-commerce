@@ -169,85 +169,103 @@ export async function callTool(tool: ToolDef, args: Record<string, unknown>, rai
   const decimals = Number((requirement.extra as { decimals?: number } | undefined)?.decimals ?? 6);
   const amountUsd = Number(requirement.maxAmountRequired) / 10 ** decimals;
 
-  assertWithinCaps(tool.name, Number.isFinite(amountUsd) ? amountUsd : priceUsd(tool.price));
+  const hold = assertWithinCaps(tool.name, Number.isFinite(amountUsd) ? amountUsd : priceUsd(tool.price));
 
-  // 3. Sign the payment for the chosen rail and retry.
-  let res: Response;
-  let payerAddress: string | null = null;
+  try {
+    // 3. Sign the payment for the chosen rail and retry.
+    let res: Response;
+    let payerAddress: string | null = null;
 
-  if (used === "solana") {
-    // SPL transferChecked: build it, sign it with the agent's Solana keypair,
-    // and send the envelope by hand. x402-fetch only signs the EVM scheme.
-    let header: string;
-    try {
-      const built = await buildSolanaPayment(requirement, url);
-      header = built.header;
-      payerAddress = built.payer;
-    } catch (e) {
+    if (used === "solana") {
+      // SPL transferChecked: build it, sign it with the agent's Solana keypair,
+      // and send the envelope by hand. x402-fetch only signs the EVM scheme.
+      let header: string;
+      try {
+        const built = await buildSolanaPayment(requirement, url);
+        header = built.header;
+        payerAddress = built.payer;
+      } catch (e) {
+        throw new UpstreamError(
+          501,
+          "SOLANA_PAYMENT_FAILED",
+          `${tool.name}: could not build the Solana payment — ${(e as Error).message}. ` +
+            `Set X402_RAIL_${tool.name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}=evm to pay this tool on Base instead.`,
+        );
+      }
+      try {
+        res = await fetch(url, {
+          ...init,
+          headers: { ...(init.headers as Record<string, string> | undefined), "X-PAYMENT": header },
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (e) {
+        throw new UpstreamError(502, "PAYMENT_FAILED", `${tool.name}: paying ${url} on Solana failed — ${(e as Error).message}`);
+      }
+    } else {
+      const account = evmAccount();
+      if (!account) {
+        throw new UpstreamError(401, "NO_WALLET", `${tool.name}: PRIVATE_KEY is not set, so nothing can be paid for`);
+      }
+      payerAddress = account.address;
+      // Pin the selector to the exact entry we chose, so x402-fetch cannot
+      // silently pick a different rail than the one the agent asked for.
+      const payFetch = wrapFetchWithPayment(fetch, account, undefined, () => requirement);
+      try {
+        res = await payFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      } catch (e) {
+        throw new UpstreamError(502, "PAYMENT_FAILED", `${tool.name}: paying ${url} failed — ${(e as Error).message}`);
+      }
+    }
+
+    const artifact = await readBody(res);
+    const receipt = decodeReceipt(res);
+    // A suite service settles the payment before it runs the route, so a 404 or
+    // 500 can arrive after the money moved. The receipt header is the proof:
+    // count the spend whenever it says settled, not only on a 2xx.
+    const settled = receipt?.success === true;
+    const spentNow = Number.isFinite(amountUsd) ? amountUsd : 0;
+    if (res.ok || settled) {
+      hold.release();
+      record({
+        at: new Date().toISOString(),
+        tool: tool.name,
+        upstream: tool.upstream,
+        resource: url,
+        rail: used,
+        network: String(receipt?.network ?? requirement.network),
+        amountUsd: spentNow,
+        transaction: (receipt?.transaction as string) ?? null,
+        payer: (receipt?.payer as string) ?? payerAddress,
+      });
+    }
+    if (!res.ok) {
+      const paidNote = settled
+        ? ` The payment had already settled ($${spentNow} on ${used}, transaction ${String(receipt?.transaction ?? "unknown")}) and is counted in spending_report.`
+        : "";
       throw new UpstreamError(
-        501,
-        "SOLANA_PAYMENT_FAILED",
-        `${tool.name}: could not build the Solana payment — ${(e as Error).message}. ` +
-          `Set X402_RAIL_${tool.name.toUpperCase().replace(/[^A-Z0-9]/g, "_")}=evm to pay this tool on Base instead.`,
+        res.status,
+        "UPSTREAM_ERROR",
+        `${tool.name}: upstream returned ${res.status} after payment: ${JSON.stringify(artifact).slice(0, 300)}.${paidNote}`,
       );
     }
-    try {
-      res = await fetch(url, {
-        ...init,
-        headers: { ...(init.headers as Record<string, string> | undefined), "X-PAYMENT": header },
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    } catch (e) {
-      throw new UpstreamError(502, "PAYMENT_FAILED", `${tool.name}: paying ${url} on Solana failed — ${(e as Error).message}`);
-    }
-  } else {
-    const account = evmAccount();
-    if (!account) {
-      throw new UpstreamError(401, "NO_WALLET", `${tool.name}: PRIVATE_KEY is not set, so nothing can be paid for`);
-    }
-    payerAddress = account.address;
-    // Pin the selector to the exact entry we chose, so x402-fetch cannot
-    // silently pick a different rail than the one the agent asked for.
-    const payFetch = wrapFetchWithPayment(fetch, account, undefined, () => requirement);
-    try {
-      res = await payFetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (e) {
-      throw new UpstreamError(502, "PAYMENT_FAILED", `${tool.name}: paying ${url} failed — ${(e as Error).message}`);
-    }
+
+    return {
+      tool: tool.name,
+      upstream: tool.upstream,
+      resource: url,
+      paid: true,
+      rail: { requested: rail, used },
+      artifact,
+      receipt,
+      price: {
+        usd: Number.isFinite(amountUsd) ? Number(amountUsd.toFixed(6)) : null,
+        atomic: requirement.maxAmountRequired,
+        asset: requirement.asset,
+      },
+    };
+  } finally {
+    hold.release();
   }
-
-  const artifact = await readBody(res);
-  if (!res.ok) {
-    throw new UpstreamError(res.status, "UPSTREAM_ERROR", `${tool.name}: upstream returned ${res.status} after payment — ${JSON.stringify(artifact).slice(0, 300)}`);
-  }
-
-  const receipt = decodeReceipt(res);
-  record({
-    at: new Date().toISOString(),
-    tool: tool.name,
-    upstream: tool.upstream,
-    resource: url,
-    rail: used,
-    network: String(receipt?.network ?? requirement.network),
-    amountUsd: Number.isFinite(amountUsd) ? amountUsd : 0,
-    transaction: (receipt?.transaction as string) ?? null,
-    payer: (receipt?.payer as string) ?? payerAddress,
-  });
-
-  return {
-    tool: tool.name,
-    upstream: tool.upstream,
-    resource: url,
-    paid: true,
-    rail: { requested: rail, used },
-    artifact,
-    receipt,
-    price: {
-      usd: Number.isFinite(amountUsd) ? Number(amountUsd.toFixed(6)) : null,
-      atomic: requirement.maxAmountRequired,
-      asset: requirement.asset,
-    },
-  };
 }
 
 export { CapExceeded };

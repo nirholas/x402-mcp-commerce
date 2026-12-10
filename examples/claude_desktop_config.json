@@ -9,10 +9,7 @@
         "X402_RAIL": "auto",
         "MAX_PER_CALL_USD": "0.05",
         "MAX_SESSION_USD": "1",
-        "MAX_CALLS": "200",
-        "X402_UPSTREAM_X402_TABLEBOOK": "http://localhost:4039",
-        "X402_UPSTREAM_X402_STOREFRONT": "http://localhost:4022",
-        "X402_UPSTREAM_X402_FLIGHT_SEARCH": "http://localhost:4031"
+        "MAX_CALLS": "200"
       }
     },
 
