@@ -3,8 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>x402-mcp-commerce — commerce tools for Claude, paid per call</title>
-<meta name="description" content="An MCP server that gives Claude and other agents commerce tools. Each tool call pays an upstream x402 endpoint in USDC and returns the merchant artifact plus the payment receipt.">
+<title>x402-mcp-commerce: MCP server that lets AI agents buy from x402 merchants under spending caps</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="favicon.svg">
+<link rel="canonical" href="https://nirholas.github.io/x402-mcp-commerce/">
+<meta name="description" content="x402-mcp-commerce is an MCP server (stdio) that exposes merchant HTTP routes as tools and pays each call in USDC over x402 on Base or Solana, under per-call, per-session and call-count caps the model cannot change. Twelve commerce tools plus spending_report. No hosted merchants ship; the default registry targets localhost.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="x402-mcp-commerce">
+<meta property="og:title" content="x402-mcp-commerce: MCP server that lets AI agents buy from x402 merchants under spending caps">
+<meta property="og:description" content="x402-mcp-commerce is an MCP server (stdio) that exposes merchant HTTP routes as tools and pays each call in USDC over x402 on Base or Solana, under per-call, per-session and call-count caps the model cannot change. Twelve commerce tools plus spending_report. No hosted merchants ship; the default registry targets localhost.">
+<meta property="og:url" content="https://nirholas.github.io/x402-mcp-commerce/">
+<meta property="og:image" content="https://nirholas.github.io/x402-mcp-commerce/og.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="x402-mcp-commerce: MCP server that lets AI agents buy from x402 merchants under spending caps">
+<meta name="twitter:description" content="x402-mcp-commerce is an MCP server (stdio) that exposes merchant HTTP routes as tools and pays each call in USDC over x402 on Base or Solana, under per-call, per-session and call-count caps the model cannot change. Twelve commerce tools plus spending_report. No hosted merchants ship; the default registry targets localhost.">
+<meta name="twitter:image" content="https://nirholas.github.io/x402-mcp-commerce/og.svg">
+<link rel="alternate" type="text/plain" href="llms.txt" title="For language models">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"x402-mcp-commerce","description":"x402-mcp-commerce is an MCP server (stdio) that exposes merchant HTTP routes as tools and pays each call in USDC over x402 on Base or Solana, under per-call, per-session and call-count caps the model cannot change. Twelve commerce tools plus spending_report. No hosted merchants ship; the default registry targets localhost.","url":"https://nirholas.github.io/x402-mcp-commerce/","codeRepository":"https://github.com/nirholas/x402-mcp-commerce","programmingLanguage":"TypeScript","runtimePlatform":"Node.js","license":"https://www.apache.org/licenses/LICENSE-2.0","author":{"@type":"Person","name":"nirholas","url":"https://github.com/nirholas"},"keywords":"x402, MCP server, model context protocol, agentic commerce, AI agent payments, USDC, Base, Solana, spending caps, HTTP 402"}</script>
 <style>
   :root {
     --accent: #0052ff;

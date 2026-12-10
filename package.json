@@ -1,7 +1,7 @@
 {
   "name": "@nirholas/x402-mcp-commerce",
   "version": "0.1.0",
-  "description": "MCP server that gives Claude/GPT agents commerce tools — each tool call pays an upstream x402 endpoint and returns its artifact",
+  "description": "MCP server (stdio) that exposes merchant routes as tools and pays each call in USDC over x402 on Base or Solana, under per-call, per-session and call-count spending caps.",
   "author": "nirholas <nichxbt@gmail.com>",
   "type": "module",
   "license": "Apache-2.0",
@@ -12,15 +12,17 @@
   "homepage": "https://nirholas.github.io/x402-mcp-commerce/",
   "keywords": [
     "x402",
-    "micropayments",
-    "usdc",
-    "solana",
-    "base",
-    "ai-agents",
-    "agentic-commerce",
     "http-402",
     "mcp",
+    "mcp-server",
     "model-context-protocol",
+    "agentic-commerce",
+    "ai-agents",
+    "micropayments",
+    "usdc",
+    "base",
+    "solana",
+    "spending-caps",
     "claude",
     "tool-use"
   ],
@@ -78,5 +80,8 @@
     "ws@>=8.0.0 <8.23.0": "^8.23.1",
     "ws@>=7.0.0 <7.5.14": "^7.5.14",
     "cross-spawn@>=7.0.0 <7.1.1": "^7.1.2"
+  },
+  "bugs": {
+    "url": "https://github.com/nirholas/x402-mcp-commerce/issues"
   }
 }

@@ -1,183 +1,149 @@
 # x402-mcp-commerce
 
-> MCP server that gives Claude/GPT agents commerce tools — each tool call pays an upstream x402 endpoint and returns its artifact.
+x402-mcp-commerce is an MCP server (stdio) that exposes merchant HTTP routes as tools and pays for each call itself, in USDC over x402 on Base or Solana, under spending caps the model cannot change. The model never sees a key. Every tool result carries the merchant's response, the payment receipt and the price paid. It is a buyer: the only thing it sells is a signed `GET /attest` snapshot of its own budget.
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![x402](https://img.shields.io/badge/payments-x402-0052ff) ![USDC](https://img.shields.io/badge/asset-USDC-2775CA) ![Rails](https://img.shields.io/badge/rails-Base%20%2B%20Solana-9945FF) ![MCP](https://img.shields.io/badge/protocol-MCP-7c3aed)
+## What you need to know first
 
-**Pay in USDC on Base or Solana — the agent picks the rail, per call.**
-
-Give a model a wallet, a spending cap, and a dozen merchants. `book_table`, `search_flights`,
-`buy_item`, `check_weather` — each tool call pays an upstream x402 route in USDC and hands back
-the merchant's artifact with the payment receipt attached. The model never sees a key, never
-signs anything, and cannot spend past a cap it doesn't control.
-
-## Why x402 for this
-
-Tool-using agents hit a wall the moment a tool costs money: API keys have to be provisioned per
-merchant, per agent, in advance, by a human. x402 inverts that — the merchant advertises a price
-in a `402`, the agent signs a USDC payment for exactly that amount, and the goods come back in
-the same response. A new merchant becomes a new tool by adding four lines to a JSON file. No
-signup, no key distribution, no billing relationship, and a per-call cost the agent can reason
-about because it is printed in the result.
+- **No hosted merchants ship with it.** `config/tools.json` maps 12 tools to routes on `http://localhost:4001` to `:4037`, the default ports of the sibling x402 suite services. Run those services, or point a tool at any x402 route with `X402_UPSTREAM_<UPSTREAM_NAME>=https://...` or your own `X402_TOOLS_CONFIG` file. With nothing listening, a tool call fails with `UPSTREAM_UNREACHABLE`.
+- **It spends real funds when the upstream does.** The network is whatever the upstream's 402 asks for. On a testnet upstream (the suite default) the USDC is test USDC.
+- **Caps live in memory.** They apply per process and reset on restart. They are checked against the price in the upstream's 402 before anything is signed.
 
 ## Quickstart
 
-Run the published MCP server without cloning:
+Rehearse the whole toolbox against the sandbox first. It costs a fraction of a cent on a test network.
 
 ```bash
-npx @nirholas/x402-mcp-commerce   # MCP server over stdio
-```
+git clone https://github.com/nirholas/x402-mcp-commerce && cd x402-mcp-commerce
+npm install
 
-Or work from source:
-
-```bash
-git clone https://github.com/nirholas/x402-mcp-commerce
-cd x402-mcp-commerce && npm install
-
-# rehearse the whole toolbox against the sandbox — costs a fraction of a cent
 git clone https://github.com/nirholas/x402-agent-sandbox
-(cd ../x402-agent-sandbox && npm install && npm run dev &)     # :4038
-X402_TOOLS_CONFIG=./config/tools.sandbox.json npx tsx examples/agent-client.ts
+(cd x402-agent-sandbox && npm install && npm run dev &)      # sandbox on :4038
 
-# the real thing
-npm run mcp        # MCP server over stdio — what Claude Desktop launches
-npm run dev        # the HTTP inspector on :4039
+PRIVATE_KEY=0xYourThrowawayBaseSepoliaKey \
+X402_TOOLS_CONFIG=./config/tools.sandbox.json \
+npx tsx examples/agent-client.ts
 ```
 
-Add it to Claude Desktop with
-[`examples/claude_desktop_config.json`](examples/claude_desktop_config.json), restart, and ask
-for a table next Friday.
+Requires Node 22.20 or newer (or 24.5+). `PRIVATE_KEY` should be a throwaway key funded with Base Sepolia USDC ([faucet](https://faucet.circle.com)).
+
+To use it from Claude Desktop, merge [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json) into your config, set the absolute path and the env block, and restart. The package is also published, so `npx @nirholas/x402-mcp-commerce` starts the same stdio server (version 0.1.0 on npm, which may lag this repository). The MCP server reads only the process environment: `.env` is loaded by the HTTP inspector (`npm run dev`, port 4039), not by `npm run mcp`.
 
 ## Tools
 
-Twelve commerce tools, generated from [`config/tools.json`](config/tools.json), plus three
-built-ins. Every commerce tool takes an optional `rail` argument.
+Twelve commerce tools are generated from [`config/tools.json`](config/tools.json), plus three built-ins. Every commerce tool takes an optional `rail` argument.
 
-| Tool | Upstream | Price | What you get back |
+| Tool | Upstream | Price | Route |
 |---|---|---|---|
-| `search_flights` | x402-flight-search | $0.005 | Priced offers for a route and date. |
-| `price_flight` | x402-flight-search | $0.003 | Live price + availability for one offer. |
-| `find_tables` | x402-tablebook | $0.001 | Open reservation slots. |
-| `book_table` | x402-tablebook | $0.01 | Confirmed reservation + cancel token + refund terms + ICS invite. |
-| `search_hotels` | x402-hotel-search | $0.005 | Room offers for a city and date range. |
-| `check_weather` | x402-weather-guard | $0.001 | Forecast with a plan-relevant summary. |
-| `browse_catalog` | x402-storefront | free | Items, prices, buy routes. |
-| `buy_item` | x402-storefront | per item | Digital: signed download URL + license. Physical: signed order + fulfillment record. |
-| `search_places` | x402-places | $0.002 | Places near a point or in an area. |
-| `search_news` | x402-news-wire | $0.003 | Coverage of a topic in a window. |
-| `check_domain` | x402-domains | $0.001 | Registration status, holder, expiry. |
-| `track_confirmation` | x402-confirmations | $0.005 | Any merchant confirmation → portable record + ICS. |
-| `list_commerce_tools` · `spending_report` · `discover_service` | — | free | Capabilities, ledger, and any x402 service's manifest. |
+| `search_flights` | x402-flight-search | $0.005 | `GET /search` on :4007 |
+| `price_flight` | x402-flight-search | $0.003 | `GET /price/{offerId}` on :4007 |
+| `find_tables` | x402-tablebook | $0.001 | `GET /availability` on :4001 |
+| `book_table` | x402-tablebook | $0.01 | `POST /book` on :4001 |
+| `search_hotels` | x402-hotel-search | $0.005 | `GET /search` on :4008 |
+| `check_weather` | x402-weather-guard | $0.001 | `GET /forecast` on :4019 |
+| `browse_catalog` | x402-storefront | free | `GET /catalog` on :4006 |
+| `buy_item` | x402-storefront | per item | `GET /buy/{sku}` on :4006 |
+| `search_places` | x402-places | $0.002 | `GET /search` on :4012 |
+| `search_news` | x402-news-wire | $0.003 | `GET /query` on :4017 |
+| `check_domain` | x402-domains | $0.001 | `GET /check/{domain}` on :4026 |
+| `track_confirmation` | x402-confirmations | $0.005 | `POST /track` on :4037 |
+| `list_commerce_tools`, `spending_report`, `discover_service` | built in | free | capabilities, ledger, any service's `/.well-known/x402` |
 
-Every call returns the same envelope — the merchant's artifact plus the receipt and the exact
-price paid:
+The price column is a hint from the registry. The price in the upstream's 402 is what the caps are checked against and what is paid. Every paid call returns one envelope:
 
 ```json
 {
   "tool": "book_table",
   "paid": true,
   "rail": { "requested": "auto", "used": "evm" },
-  "artifact": { "reservationId": "res_…", "cancelToken": "…", "ics": "…" },
-  "receipt": { "success": true, "network": "base-sepolia", "transaction": "0x…", "payer": "0x…" },
-  "price": { "usd": 0.01, "atomic": "10000", "asset": "0x036C…" }
+  "artifact": { "...": "whatever the merchant returned" },
+  "receipt": { "success": true, "network": "base-sepolia", "transaction": "0x...", "payer": "0x..." },
+  "price": { "usd": 0.01, "atomic": "10000", "asset": "0x036C..." }
 }
 ```
 
-Full reference: [docs/api.md](docs/api.md) · [openapi.json](openapi.json)
+Full reference: [docs/api.md](docs/api.md) and [openapi.json](openapi.json).
 
 ## Choosing a payment rail
 
-Every suite merchant offers USDC on Base **and** USDC on Solana in the same 402. Five layers
-decide which one gets signed — later wins:
+Later layers win:
 
 | Layer | Where | Example |
 |---|---|---|
-| Registry default | `config/tools.json` → `defaults.rail` | `"rail": "auto"` |
+| Registry default | `config/tools.json` `defaults.rail` | `"rail": "auto"` |
 | Server-wide | env | `X402_RAIL=solana` |
 | Per tool, in config | the tool's `rail` field | `"rail": "evm"` |
 | Per tool, from env | env | `X402_RAIL_BOOK_TABLE=evm` |
-| Per call | the model | `book_table({…, rail: "solana"})` |
+| Per call | the model | `book_table({ ..., rail: "solana" })` |
 
-`auto` takes a rail this process holds a key for, EVM first. The choice is honoured strictly: if
-the requested rail isn't in the upstream's `accepts`, the call fails with `RAIL_UNAVAILABLE`
-rather than quietly paying on the other one.
-
-The EVM rail signs an EIP-3009 authorization with a viem account. The Solana rail signs an SPL
-`transferChecked` whose network fee is covered by the facilitator's sponsor — so the agent needs
-USDC and no SOL.
+`auto` takes a rail this process holds a key for, EVM first. A requested rail is honoured strictly: if the upstream's `accepts` does not list it, the call fails with `RAIL_UNAVAILABLE` instead of paying on the other one. The EVM rail signs an EIP-3009 authorization with a viem account. The Solana rail signs an SPL `transferChecked` and needs `extra.feePayer` in the upstream's 402, so the facilitator sponsors the network fee and the wallet needs USDC but no SOL.
 
 ## Spending caps
 
-Checked **before** any payment is signed, against the real price in the upstream's 402 — so a
-runaway loop stops at the ledger, not at the chain.
+Checked before any payment is signed. A call that passes the check holds its amount against the caps until it finishes, so parallel tool calls cannot overshoot `MAX_SESSION_USD` or `MAX_CALLS`. A payment that settled counts even if the upstream then answers with an error (suite services settle before they run the route), and the error message says so.
 
-```
-MAX_PER_CALL_USD=0.05     # most this agent will pay for one call
-MAX_SESSION_USD=1         # total for this process
-MAX_CALLS=200             # total paid calls
-ALLOWED_TOOLS=            # comma-separated allowlist; empty = all
-```
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAX_PER_CALL_USD` | `0.05` | Most one call may cost |
+| `MAX_SESSION_USD` | `1` | Total for this process |
+| `MAX_CALLS` | `200` | Paid calls for this process |
+| `ALLOWED_TOOLS` | empty (all) | Comma-separated tool allowlist |
 
-A blocked call returns the cap that stopped it plus the current spending state, so the model can
-explain itself rather than retry. For purchases that genuinely need to go through, escalate to a
-human with [x402-approval-page](https://github.com/nirholas/x402-approval-page).
+A blocked call returns the cap that stopped it and the current spend, so the model can explain itself. To put a human in the loop for larger purchases, see [x402-approval-page](https://github.com/nirholas/x402-approval-page).
 
-## How x402 works
+## Configuration
 
-1. The tool calls its upstream route with no payment → `402 Payment Required` with an `accepts`
-   array listing **both rails**.
-2. This server picks the rail (config, per-tool override, or the model's own `rail` argument),
-   checks the real price against its caps, and signs that payment.
-3. It retries with the base64 `X-PAYMENT` header; the merchant's facilitator verifies and settles.
-4. `200` — the artifact comes back in the body, the receipt in `X-PAYMENT-RESPONSE`, and both
-   land in the tool result.
+| Variable | Purpose |
+|---|---|
+| `PRIVATE_KEY` | EVM key that signs Base payments. Without it the EVM rail is unavailable |
+| `SOLANA_PRIVATE_KEY` | Base58 or JSON-array secret key for the Solana rail. Optional |
+| `SOLANA_RPC_URL`, `SOLANA_DEVNET_RPC_URL` | RPC used to build the SPL transfer. The public endpoints are rate limited |
+| `X402_RAIL`, `X402_RAIL_<TOOL>` | Rail defaults, see above |
+| `X402_TOOLS_CONFIG` | Path to a different tool registry |
+| `X402_UPSTREAM_<UPSTREAM>` | Override one upstream's base URL (name upper-cased, non-alphanumerics to `_`) |
+| `X402_TIMEOUT_MS` | Upstream timeout, default 20000 |
+| `SIGNING_SECRET` | HMAC key for `/attest` signatures. Empty or unset means the public dev default |
 
-The inspector's own paid route (`GET /attest`) speaks the same protocol from the other side:
+## The inspector and its one paid route
 
-| rail | network (default) | mainnet | payTo | facilitator |
-|---|---|---|---|---|
-| EVM | `base-sepolia` | `NETWORK=base` | `PAY_TO_ADDRESS` | `FACILITATOR_URL` (default `https://x402.org/facilitator`) |
-| Solana | `solana` | `SOLANA_NETWORK=devnet` for testing | `SOLANA_PAY_TO_ADDRESS` | `SOLANA_FACILITATOR_URL` (default `https://facilitator.payai.network`) |
+`npm run dev` starts an Express inspector on port 4039: `GET /tools`, `GET /ledger`, `POST /verify`, `GET /health` and `POST /tools/:name` are free, and `GET /attest` costs $0.001 (a signed snapshot of tools, caps and remaining budget, valid for `ATTESTATION_TTL_SECONDS`, default 300).
 
-Both ship with the suite's public receive addresses pre-filled in `.env.example`, so `npm run
-dev` works with zero configuration.
+`POST /tools/:name` runs a tool and spends this agent's wallet. It has no authentication and the server listens on all interfaces, so run the inspector only on a trusted network or behind your own auth.
 
-## Real backend / API keys
+The merchant side of `/attest` defaults to `base-sepolia` and to Solana mainnet (`SOLANA_NETWORK=mainnet-beta`), with the public suite pay-to addresses and a fee payer of `2wKup...`, which is the PayAI devnet sponsor. For Solana mainnet set `SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww` (the sponsor PayAI's `/supported` lists for `solana`) or use `SOLANA_NETWORK=devnet`. The default Base facilitator, `https://x402.org/facilitator`, lists only test networks, so `NETWORK=base` needs `FACILITATOR_URL=https://facilitator.payai.network`. Both lists were checked on 2026-12-10; re-check with `curl <facilitator>/supported`. Set your own `PAY_TO_ADDRESS` and `SOLANA_PAY_TO_ADDRESS`, or payments go to the suite's public wallets.
 
-Self-contained: no third-party APIs and no keys of its own. What the envs unlock is **spending
-ability**, not data:
+## FAQ
 
-- `PRIVATE_KEY` — the EVM wallet that signs Base payments. Without it the EVM rail is unavailable.
-- `SOLANA_PRIVATE_KEY` — base58 or JSON-array secret key for the Solana rail. Optional; leave it
-  unset and the agent simply never takes that rail.
-- `SOLANA_RPC_URL` — used to build the SPL transfer. The public endpoint is heavily rate limited.
-- `SIGNING_SECRET` — HMAC key behind the attestation signature.
+### What is x402-mcp-commerce?
 
-Upstream services have their own key policies; this server just pays them.
+An MCP server that lets an AI agent buy things from x402 merchants as tool calls. Each tool maps to one HTTP route in a JSON registry. The server pays the route's 402 in USDC and returns the response with the receipt.
 
-## For AI agents
+### How does the agent pay without a human approving each call?
 
-- [`skill.md`](skill.md) — agent-facing capability sheet, served at `GET /skill.md`.
-- `GET /.well-known/x402` — machine-readable manifest ([source](public/.well-known/x402)) with an
-  `mcp` block describing the transport and built-in tools, in the format indexed by
-  [x402scan.com](https://x402scan.com), the x402 Bazaar, and [agentic.market](https://agentic.market).
-- Not an MCP client? `POST /tools/:name` runs any tool over HTTP with the same arguments and the
-  same envelope. It is free to call and spends *your* wallet — keep it off the public internet.
-- Guide: [docs/agents.md](docs/agents.md) · Claude wiring: [examples/mcp-tool.md](examples/mcp-tool.md).
+It signs with a key held in the server's environment, within `MAX_PER_CALL_USD`, `MAX_SESSION_USD`, `MAX_CALLS` and `ALLOWED_TOOLS`. The model can read the caps with `spending_report` but cannot change them or see the key.
 
-## Docs
+### Which networks and tokens does it pay with?
 
-Site: **https://nirholas.github.io/x402-mcp-commerce/** — [tutorial](docs/tutorial.md) · [API](docs/api.md) · [agents](docs/agents.md) · [curl walkthrough](examples/curl.md)
+Whatever the upstream's 402 asks for, as long as it is an `exact` scheme entry on a Base network (`base`, `base-sepolia`) or a Solana network (names starting `solana`). The amount is read as USD with the 402's `extra.decimals` (default 6) and the token address is not checked against a USDC list, so only point tools at upstreams you trust.
 
-Part of the [x402 Suite](https://github.com/nirholas/x402-suite).
+### Is there a limit per payment beyond MAX_PER_CALL_USD?
 
-## Support
+On the EVM rail, yes: `x402-fetch` refuses any payment above 0.10 USDC ("Payment amount exceeds maximum allowed"), so a higher `MAX_PER_CALL_USD` does not raise that ceiling. The Solana rail is bounded only by the caps.
 
-Questions, bugs, integration help: **nichxbt@gmail.com**
+### How do I add a merchant?
 
-## License
+Add an entry to the `tools` array of a registry file (`name`, `description`, `upstream`, `baseUrl`, `method`, `path` with `{param}` placeholders, `price`, `query`, `input`) and start the server with `X402_TOOLS_CONFIG` pointing at it. The tool appears in MCP without code changes.
 
-[Apache-2.0](LICENSE)
+### What if the merchant takes my payment and then errors?
+
+The spend is recorded in the ledger and counted against the caps, and the tool error tells the model the payment settled and gives the transaction id. Nothing in this server refunds it.
+
+### How is this different from the x402 clients?
+
+The clients (`x402-fetch` and friends) sign one request. This server adds a tool registry, MCP transport, rail selection, cumulative caps and a ledger around them.
+
+### Does it work with models other than Claude?
+
+Any MCP client that speaks stdio can launch it. Agents without MCP can call `POST /tools/:name` on the inspector.
 
 ## Star History
 

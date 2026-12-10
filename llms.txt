@@ -1,20 +1,20 @@
 # x402-mcp-commerce
 
-> MCP server that gives Claude/GPT agents commerce tools: each tool call pays an upstream x402 endpoint and returns its artifact
+> x402-mcp-commerce is an MCP server (stdio) that exposes merchant HTTP routes as tools and pays for each call itself, in USDC over x402 on Base or Solana, under spending caps the model cannot change.
 
-x402-mcp-commerce is an open-source repository by nirholas, part of the three.ws ecosystem.
+Twelve commerce tools come from config/tools.json plus three built-ins. It is a buyer: no hosted merchants ship, the default registry points at localhost ports. Caps are per process and in memory. The MCP server reads only the process environment, not .env. Apache-2.0.
 
 ## Docs
 
 - [README](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md): install, usage and reference
-- [Why x402 for this](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#why-x402-for-this)
+- [What you need to know first](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#what-you-need-to-know-first)
 - [Quickstart](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#quickstart)
 - [Tools](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#tools)
 - [Choosing a payment rail](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#choosing-a-payment-rail)
 - [Spending caps](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#spending-caps)
-- [How x402 works](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#how-x402-works)
-- [Real backend / API keys](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#real-backend-api-keys)
-- [For AI agents](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#for-ai-agents)
+- [Configuration](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#configuration)
+- [The inspector and its one paid route](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#the-inspector-and-its-one-paid-route)
+- [FAQ](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/README.md#faq)
 - [AGENTS.md](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/AGENTS.md): guidance for coding agents
 - [Full text for LLMs](https://github.com/nirholas/x402-mcp-commerce/blob/HEAD/llms-full.txt): the README inlined
 

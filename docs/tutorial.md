@@ -11,7 +11,7 @@ cd x402-mcp-commerce
 npm install
 ```
 
-Node 18+ required.
+Node 22.20 or newer (or 24.5+) required.
 
 ## 2. Rehearse against the sandbox
 
@@ -169,7 +169,12 @@ against the sandbox first.
 - **EVM**: the upstreams decide their own network. Your client signs whatever their 402 asks for.
 - **Solana**: set a dedicated `SOLANA_RPC_URL`.
 - For the inspector's own paid route, set `PAY_TO_ADDRESS` / `SOLANA_PAY_TO_ADDRESS` to wallets
-  you control and a real `SIGNING_SECRET`, and point `FACILITATOR_URL` at a mainnet facilitator
-  if you move `NETWORK` off `base-sepolia`.
+  you control and a real `SIGNING_SECRET`. The default facilitator `https://x402.org/facilitator`
+  lists only test networks, so for `NETWORK=base` set
+  `FACILITATOR_URL=https://facilitator.payai.network`. Solana already defaults to mainnet there:
+  set `SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww` (the default `2wKup...` is the
+  devnet sponsor) or use `SOLANA_NETWORK=devnet`. Re-check with `curl <facilitator>/supported`.
+- On the EVM rail `x402-fetch` refuses any single payment above 0.10 USDC, whatever
+  `MAX_PER_CALL_USD` says.
 - Keep `POST /tools/:name` off the public internet, or behind your own auth. It is free to call
   and it spends *your* wallet.
