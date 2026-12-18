@@ -55,7 +55,7 @@ it cost:
   "paid": true,
   "rail": { "requested": "auto", "used": "evm" },
   "artifact": { "reservationId": "res_…", "confirmedTime": "…", "cancelToken": "…", "ics": "…" },
-  "receipt": { "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…", "payer": "0x…" },
+  "receipt": { "success": true, "network": "eip155:84532", "transaction": "0x…", "payer": "0x…" },
   "price": { "usd": 0.01, "atomic": "10000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e" }
 }
 ```
@@ -134,15 +134,20 @@ x402 protocol (HTTP 402). **Pay in USDC on Base or Solana — your client picks 
 
 `GET /attest` answers an unpaid request with one `402` whose `accepts` array lists both rails:
 
-| rail | network | asset | payTo | facilitator |
-|---|---|---|---|---|
-| EVM | `base-sepolia` (default) or `base` | USDC | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` | `https://x402.org/facilitator` |
-| Solana | `solana` (default) or `solana-devnet` | USDC | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` | `https://facilitator.payai.network` |
+| rail | network (CAIP-2) | asset | payTo |
+|---|---|---|---|
+| EVM | Base Sepolia `eip155:84532` (default) or Base `eip155:8453` | USDC | `0x40252CFDF8B20Ed757D61ff157719F33Ec332402` |
+| Solana | Solana Devnet `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` (default) or Solana `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` | USDC | `WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW` |
+
+Both rails default to testnets; Solana follows the Base side. One facilitator settles both rails:
+`https://x402.org/facilitator` on testnets, `https://facilitator.payai.network` on mainnet.
 
 Flow: call the route → receive `402` with `accepts` → pick the entry your wallet supports → sign
 the USDC payment (EIP-3009 authorization on EVM, SPL `transferChecked` on Solana) → retry with
-the base64 `X-PAYMENT` header. The artifact comes back in the `200` body and the settlement
-receipt in `X-PAYMENT-RESPONSE`.
+the base64 `PAYMENT-SIGNATURE` header (x402 v2; the challenge is also in the base64
+`PAYMENT-REQUIRED` header). The payment is settled only if the route answered below 400. The
+artifact comes back in the `200` body and the settlement receipt (`{success, transaction,
+network, payer}`) in `PAYMENT-RESPONSE`.
 
 ## Error codes
 
@@ -151,11 +156,11 @@ receipt in `X-PAYMENT-RESPONSE`.
 | `PER_CALL_CAP` / `SESSION_CAP` / `CALL_CAP` / `TOOL_NOT_ALLOWED` | the agent's own spending policy blocked the call before signing |
 | `RAIL_UNAVAILABLE` | the requested rail is not in the upstream's `accepts` |
 | `NO_USABLE_RAIL` | the upstream's rails and this agent's keys don't overlap |
-| `NO_WALLET` | `PRIVATE_KEY` is unset, so the EVM rail cannot sign |
-| `SOLANA_PAYMENT_FAILED` | the Solana payment could not be built or signed (usually `SOLANA_PRIVATE_KEY` unset) |
+| `NO_WALLET` | `PRIVATE_KEY` (EVM) or `SOLANA_PRIVATE_KEY` (Solana) is unset, so that rail cannot sign |
+| `SOLANA_PAYMENT_FAILED` | the Solana payment could not be built or signed (bad `SOLANA_PRIVATE_KEY`, no `extra.feePayer`, RPC failure) |
 | `UPSTREAM_UNREACHABLE` | the merchant's base URL did not answer |
-| `MALFORMED_CHALLENGE` | the upstream returned 402 with no `accepts[]` |
-| `PAYMENT_FAILED` | signing or settlement failed at the facilitator |
+| `MALFORMED_CHALLENGE` | the upstream returned 402 without an x402 `PaymentRequired` or with no `accepts[]` |
+| `PAYMENT_FAILED` | the EVM payment could not be signed, or the paid request could not be sent |
 | `UPSTREAM_ERROR` | the merchant returned an error, with its status and body |
 | `UNKNOWN_TOOL` | no tool by that name in the registry |
 

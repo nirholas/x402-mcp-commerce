@@ -1,6 +1,6 @@
 {
   "name": "@nirholas/x402-mcp-commerce",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MCP server (stdio) that exposes merchant routes as tools and pays each call in USDC over x402 on Base or Solana, under per-call, per-session and call-count spending caps.",
   "author": "nirholas <nichxbt@gmail.com>",
   "type": "module",
@@ -48,22 +48,23 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@solana/spl-token": "^0.4.9",
-    "@solana/web3.js": "^3.2.1",
-    "@three-ws/x402-payment-modal": "^1.2.1",
+    "@solana/kit": "^8.6.0",
+    "@x402/core": "^2.34.0",
+    "@x402/evm": "^2.34.0",
+    "@x402/extensions": "^2.34.0",
+    "@x402/fetch": "^2.34.0",
+    "@x402/svm": "^2.34.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "viem": "^2.58.10",
-    "x402": "^1.2.0",
-    "x402-fetch": "^1.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.12",
+    "bigint-buffer": "file:vendor/bigint-buffer",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "bigint-buffer": "file:vendor/bigint-buffer"
+    "typescript": "^7.0.2"
   },
   "engines": {
     "node": "^22.20.0 || >=24.5.0"

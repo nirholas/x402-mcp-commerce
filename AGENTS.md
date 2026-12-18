@@ -4,7 +4,7 @@ Operating notes for AI coding agents (Claude Code, Codex, Cursor, Copilot and ot
 
 ## What this repository is
 
-A buyer-side MCP server (TypeScript, stdio, `src/mcp.ts`). Tools are generated from a JSON registry (`config/tools.json`, 12 tools) and each call pays the upstream route's x402 challenge with an EVM key (EIP-3009 via x402-fetch) or a Solana key (SPL transferChecked, facilitator-sponsored fee). Caps (`MAX_PER_CALL_USD`, `MAX_SESSION_USD`, `MAX_CALLS`, `ALLOWED_TOOLS`) are checked before signing and held while a call is in flight. Built-in tools: `list_commerce_tools`, `spending_report`, `discover_service`. A separate Express inspector (`src/server.ts`, port 4039) exposes `/tools`, `/ledger`, `POST /verify`, `POST /tools/:name` (spends the wallet, unauthenticated) and the one paid route `GET /attest` ($0.001, signed budget snapshot).
+A buyer-side MCP server (TypeScript, stdio, `src/mcp.ts`). Tools are generated from a JSON registry (`config/tools.json`, 12 tools) and each call pays the upstream route's x402 challenge with an EVM key (EIP-3009) or a Solana key (SPL transferChecked, fee paid by the facilitator's fee payer), through the official x402 v2 client (`@x402/fetch` + `@x402/evm` / `@x402/svm`; v1 upstreams are still paid). Caps (`MAX_PER_CALL_USD`, `MAX_SESSION_USD`, `MAX_CALLS`, `ALLOWED_TOOLS`) are checked before signing (the client's `onBeforePaymentCreation` hook, on the requirement's `amount`) and held while a call is in flight. Built-in tools: `list_commerce_tools`, `spending_report`, `discover_service`. A separate Express inspector (`src/server.ts`, port 4039) exposes `/tools`, `/ledger`, `POST /verify`, `POST /tools/:name` (spends the wallet, unauthenticated) and the one paid route `GET /attest` ($0.001, signed budget snapshot).
 
 - Homepage: https://nirholas.github.io/x402-mcp-commerce/
 - Source: https://github.com/nirholas/x402-mcp-commerce
@@ -17,15 +17,16 @@ A buyer-side MCP server (TypeScript, stdio, `src/mcp.ts`). Tools are generated f
 - `src/config.ts`: loads the tool registry, applies X402_UPSTREAM_*, X402_RAIL* overrides
 - `src/pay.ts`: callTool: cap check, 402 challenge, rail choice, signing, receipt decoding, ledger record
 - `src/wallet.ts`: caps, in-flight reservations, ledger, EVM account
-- `src/solana.ts`: Solana payment signing for the SPL rail
+- `src/solana.ts`: the agent's Solana signer (`@solana/kit`) for the SPL rail
 - `src/server.ts`: Express inspector (port 4039) and the paid GET /attest
-- `src/payments.ts`: merchant-side dual-rail 402 for /attest
+- `src/payments.ts`: merchant-side dual-rail x402 v2 paywall for /attest (verify, run the route, settle only on a status below 400)
+- `src/x402.ts`: shared x402 v2 protocol layer on the official `@x402/*` packages; do not edit per repo
 - `src/attest.ts, src/sign.ts`: signed budget snapshots, HMAC signing
 - `src/schemas.ts`: route schemas published in the 402
 - `config/tools.json`: the 12-tool registry; config/tools.sandbox.json: rehearsal registry for x402-agent-sandbox
 - `docs/`: GitHub Pages site (served from `main` `/docs`, `.nojekyll`); public/: served by the inspector
 - `examples/`: agent client, Claude Desktop config, curl and MCP walkthroughs
-- `tests/`: `tsx --test` (signing, caps, settled-then-failed ledger)
+- `tests/`: `tsx --test` (signing, caps, settled-then-failed ledger, v2 and v1 upstreams)
 - `plugins/`: the Claude Code plugin
 
 ## Setup
@@ -51,7 +52,7 @@ Run the test command above before you consider a change finished. If a command f
 ## Conventions
 
 - `assertWithinCaps` returns a reservation: release it in a `finally`, and release it just before `record()` on success so a payment is not counted twice (`tests/wallet-caps.test.ts`).
-- A payment that settled is recorded even when the upstream then errors: decide by the X-PAYMENT-RESPONSE receipt, not only `res.ok` (`tests/pay-settled-failure.test.ts`).
+- A payment that settled is recorded even when the upstream then errors: decide by the PAYMENT-RESPONSE receipt, not only `res.ok` (`tests/pay-settled-failure.test.ts`).
 - Keep `config/tools.json`, `openapi.json`, `skill.md` and `docs/api.md` consistent when a tool or field changes.
 - The MCP server must not read `.env`; only the inspector does.
 - TypeScript runs in strict mode; do not loosen `tsconfig.json` to make an error go away.

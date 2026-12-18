@@ -68,7 +68,7 @@ export function attest(): SignedArtifact<Attestation> {
     attestationId: `att_${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
     issuedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + TTL_SECONDS * 1000).toISOString(),
-    server: { name: "x402-mcp-commerce", version: "0.1.0" },
+    server: { name: "x402-mcp-commerce", version: "0.2.0" },
     rails: {
       default: registry.defaults.rail,
       available: availableRails(),

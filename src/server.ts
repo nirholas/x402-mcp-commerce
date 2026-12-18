@@ -13,6 +13,7 @@
  */
 import "dotenv/config";
 import express from "express";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { attest } from "./attest.js";
 import { loadRegistry } from "./config.js";
@@ -22,6 +23,7 @@ import { CapExceeded, UpstreamError, callTool } from "./pay.js";
 import { getTool } from "./config.js";
 import { verify } from "./sign.js";
 import { availableRails, report } from "./wallet.js";
+import { liveManifest } from "./x402.js";
 
 const PRICES: RoutePrices = {
   "GET /attest": {
@@ -34,9 +36,27 @@ const PRICES: RoutePrices = {
 const app = express();
 app.use(express.json({ limit: "256kb" }));
 
-// Dual-rail x402: the paid route offers USDC on Base *and* USDC on Solana.
-// Verification and settlement go to the matching x402 facilitator.
+// Dual-rail x402 v2: the paid route offers USDC on Base *and* USDC on Solana.
+// One x402 facilitator verifies the payment before the route runs and settles
+// it after, only if the route answered below 400.
 app.use(paywall(PRICES));
+
+// Discovery manifest with the live rails (networks, payTo, facilitator) —
+// registered before express.static so it keeps an explicit application/json
+// content type (the file has no extension).
+const manifest = JSON.parse(readFileSync(join(process.cwd(), "public", ".well-known", "x402"), "utf8")) as Record<
+  string,
+  unknown
+>;
+app.get("/.well-known/x402", async (_req, res) => {
+  const doc = await liveManifest(manifest);
+  // The top-level `accepts` summary follows the live rails too.
+  const live = (doc.resources as { accepts?: { network: string; asset: string; payTo: string }[] }[])[0]?.accepts;
+  if (live?.length && Array.isArray(doc.accepts)) {
+    doc.accepts = live.map((a) => ({ network: a.network, asset: "USDC", assetAddress: a.asset, payTo: a.payTo }));
+  }
+  res.type("application/json").send(JSON.stringify(doc, null, 2));
+});
 
 app.use(express.static(join(process.cwd(), "public"), { dotfiles: "allow" }));
 

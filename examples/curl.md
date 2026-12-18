@@ -24,10 +24,11 @@ curl -i http://localhost:4039/attest
 
 ```
 HTTP/1.1 402 Payment Required
+PAYMENT-REQUIRED: eyJ4NDAyVmVyc2lvbiI6Mi…   (base64 of the body below)
 Content-Type: application/json
 
 {
-  "x402Version": 1,
+  "x402Version": 2,
   "error": "Payment required — pay in USDC on Base or Solana; your client picks the rail.",
   "resource": {
     "url": "http://localhost:4039/attest",
@@ -37,52 +38,52 @@ Content-Type: application/json
   "accepts": [
     {
       "scheme": "exact",
-      "network": "base-sepolia",
-      "maxAmountRequired": "1000",          // $0.001 in 6-decimal USDC units
-      "resource": "http://localhost:4039/attest",
-      "mimeType": "application/json",
-      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
+      "network": "eip155:84532",      // Base Sepolia
+      "amount": "1000",            // $0.001 in 6-decimal USDC units
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
       "maxTimeoutSeconds": 60,
       "extra": { "name": "USDC", "version": "2" }
     },
     {
       "scheme": "exact",
-      "network": "solana",
-      "maxAmountRequired": "1000",
+      "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",   // Solana Devnet
       "amount": "1000",
-      "resource": "http://localhost:4039/attest",
-      "mimeType": "application/json",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
       "maxTimeoutSeconds": 60,
-      "extra": { "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4", "name": "USDC", "decimals": 6 }
+      "extra": { "feePayer": "<the facilitator's fee payer>" }
     }
-  ]
+  ],
+  "extensions": {
+    "bazaar": { "info": { "input": { … }, "output": { … } }, "schema": { … } }
+  }
 }
 ```
 
-Two entries, two rails. Take whichever your wallet can sign — the server settles that one.
+Two entries, two rails (both testnets by default). Take whichever your wallet can sign. `extensions.bazaar` says how to call the route and what it returns.
 
 ```bash
-curl -s http://localhost:4039/attest | jq '.accepts[] | {network, payTo, asset, maxAmountRequired}'
+curl -s http://localhost:4039/attest | jq '.accepts[] | {network, payTo, asset, amount}'
 ```
 
 ## 3. Pay
 
-`X-PAYMENT` is a base64 payment matching **one** `accepts` entry: an EIP-3009
+`PAYMENT-SIGNATURE` is a base64 payment matching **one** `accepts` entry: an EIP-3009
 `transferWithAuthorization` signature on the Base entry, or a signed SPL `transferChecked`
-transaction on the Solana entry. Produce it with any x402 client rather than by hand.
+transaction on the Solana entry. Produce it with any x402 v2 client (for example `@x402/fetch`)
+rather than by hand. The server verifies it, runs the route, and settles only if the route
+answered below 400; the receipt comes back in `PAYMENT-RESPONSE`.
 
-## 4. Retry with X-PAYMENT → 200
+## 4. Retry with PAYMENT-SIGNATURE → 200
 
 ```bash
-curl -i http://localhost:4039/attest -H "X-PAYMENT: $PAYMENT_B64"
+curl -i http://localhost:4039/attest -H "PAYMENT-SIGNATURE: $PAYMENT_B64"
 ```
 
 ```
 HTTP/1.1 200 OK
-X-PAYMENT-RESPONSE: eyJzdWNjZXNzIjp0cnVlLCJyYWlsIjoiZXZtIiwi…
+PAYMENT-RESPONSE: eyJzdWNjZXNzIjp0cnVlLCJyYWlsIjoiZXZtIiwi…
 
 {
   "payload": {
@@ -137,7 +138,7 @@ A successful call returns the merchant's artifact plus the receipt:
   "paid": true,
   "rail": { "requested": "evm", "used": "evm" },
   "artifact": { "reservationId": "res_…", "cancelToken": "…", "ics": "…" },
-  "receipt": { "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…", "payer": "0x…" },
+  "receipt": { "success": true, "network": "eip155:84532", "transaction": "0x…", "payer": "0x…" },
   "price": { "usd": 0.01, "atomic": "10000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e" }
 }
 ```
@@ -155,7 +156,7 @@ A cap stops the call before anything is signed:
 And a rail the upstream doesn't offer fails loudly rather than quietly paying on the other one:
 
 ```json
-{ "error": "RAIL_UNAVAILABLE", "message": "book_table: upstream does not accept a Solana rail (offered: base-sepolia)" }
+{ "error": "RAIL_UNAVAILABLE", "message": "book_table: upstream does not accept a Solana rail (offered: eip155:84532)" }
 ```
 
 ## 6. Rehearse the whole thing for nothing

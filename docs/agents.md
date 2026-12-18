@@ -26,17 +26,18 @@ Two ways in:
 
 ## Protocol version
 
-This service speaks **x402 v1**. The challenge body is
-`{ x402Version: 1, error, resource, accepts[] }`, and every `accepts[]` entry carries the
-route's invocation contract in `outputSchema` — `input` (HTTP method, path/query params, JSON
-body fields) and `output` (JSON Schema of the success body) — so a client can build a correct
-call and validate the response straight from the 402 it just received, without fetching the
-OpenAPI document first.
+This service speaks **x402 v2** on both sides.
 
-x402 **v2** moves those schemas to `extensions.bazaar.schema` and switches to CAIP-2 network
-ids. It is a planned future upgrade for [agentcash](https://agentcash.com) compatibility;
-switching today would break the `x402-fetch` clients shipped in `examples/`, so v1 remains the
-wire format until the ecosystem's clients speak both.
+- **As a buyer** (every commerce tool) it pays with the official x402 client (`@x402/fetch`,
+  `@x402/evm`, `@x402/svm`): it reads the upstream's `PAYMENT-REQUIRED` header, signs the chosen
+  entry and sends it in `PAYMENT-SIGNATURE`, and reads the receipt from `PAYMENT-RESPONSE`.
+  An upstream still on x402 v1 (`X-PAYMENT`, `base-sepolia`) is paid too.
+- **As a merchant** (`GET /attest`) the challenge is `{ x402Version: 2, error, resource,
+  accepts[], extensions }`, sent as the JSON body and base64-encoded in the `PAYMENT-REQUIRED`
+  header, with CAIP-2 networks. The route's invocation contract is in `extensions.bazaar` —
+  `input` and `output` (JSON Schema of the success body). The payment is verified, the route
+  runs, and the payment is settled only if it answered below 400. x402 v1 clients (an
+  `X-PAYMENT` header) get a 402 that asks them to resend the payment in `PAYMENT-SIGNATURE`.
 
 ## What you get back
 
@@ -50,7 +51,7 @@ Every commerce tool returns one envelope:
   "paid": true,
   "rail": { "requested": "auto", "used": "evm" },
   "artifact": { "reservationId": "res_…", "cancelToken": "…", "ics": "…" },
-  "receipt": { "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…", "payer": "0x…" },
+  "receipt": { "success": true, "network": "eip155:84532", "transaction": "0x…", "payer": "0x…" },
   "price": { "usd": 0.01, "atomic": "10000", "asset": "0x036C…" }
 }
 ```
@@ -78,13 +79,13 @@ key for, EVM first.
 The choice is honoured strictly: if the requested rail isn't in the upstream's `accepts`, the
 call fails with `RAIL_UNAVAILABLE` rather than quietly paying on the other one. Under the hood,
 the EVM rail signs an EIP-3009 `transferWithAuthorization` and the Solana rail signs an SPL
-`transferChecked` whose network fee is covered by the facilitator's sponsor — so the agent's
+`transferChecked` whose network fee is covered by the facilitator's fee payer — so the agent's
 wallet needs USDC on either chain and no gas token at all.
 
 ## Spending caps, and what to do when you hit one
 
-Caps are checked **before** a payment is signed, against the real price in the upstream's 402 —
-not a guess from the registry. A blocked call returns the cap that stopped it plus the current
+Caps are checked **before** a payment is signed (in the x402 client's `onBeforePaymentCreation`
+hook), against the amount of the requirement about to be signed — not a guess from the registry. A blocked call returns the cap that stopped it plus the current
 spending state:
 
 ```json

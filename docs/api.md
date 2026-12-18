@@ -23,7 +23,7 @@ cost:
   "paid": true,
   "rail": { "requested": "auto", "used": "evm" },
   "artifact": { "reservationId": "res_…", "confirmedTime": "…", "cancelToken": "…", "ics": "…" },
-  "receipt": { "success": true, "rail": "evm", "network": "base-sepolia", "transaction": "0x…", "payer": "0x…" },
+  "receipt": { "success": true, "network": "eip155:84532", "transaction": "0x…", "payer": "0x…" },
   "price": { "usd": 0.01, "atomic": "10000", "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e" }
 }
 ```
@@ -33,8 +33,8 @@ cost:
 | `artifact` | The merchant's response body, verbatim. This is what was purchased. |
 | `paid` | `false` for upstream routes that are free; `receipt` and `price` are then `null`. |
 | `rail.requested` / `rail.used` | What was asked for (`auto`/`evm`/`solana`) and what was actually signed. |
-| `receipt` | Decoded `X-PAYMENT-RESPONSE` from the merchant. |
-| `price` | The real price from the merchant's 402 — not the registry's hint. |
+| `receipt` | Decoded `PAYMENT-RESPONSE` from the merchant (its facilitator's settlement result: `success`, `transaction`, `network`, `payer`), or `X-PAYMENT-RESPONSE` from a v1 merchant. |
+| `price` | The real price from the merchant's 402 (`atomic` is the requirement's `amount`) — not the registry's hint. |
 
 ## Built-in tools — free
 
@@ -49,7 +49,7 @@ agent holds keys for.
   "spent": { "usd": 0.016, "calls": 3, "remainingUsd": 0.984, "remainingCalls": 197 },
   "wallets": { "evm": "0x…", "solana": "configured (address withheld)" },
   "rails": ["evm", "solana"],
-  "ledger": [ { "at": "…", "tool": "book_table", "upstream": "x402-tablebook", "rail": "evm", "network": "base-sepolia", "amountUsd": 0.01, "transaction": "0x…", "payer": "0x…" } ]
+  "ledger": [ { "at": "…", "tool": "book_table", "upstream": "x402-tablebook", "rail": "evm", "network": "eip155:84532", "amountUsd": 0.01, "transaction": "0x…", "payer": "0x…" } ]
 }
 ```
 
@@ -191,11 +191,14 @@ The agent-facing capability sheet and the machine-readable discovery manifest.
 
 ## 402 shape (GET /attest)
 
-Dual-rail: `accepts` always lists **both** USDC on Base and USDC on Solana. Pay either one.
+Dual-rail: `accepts` lists USDC on Base and USDC on Solana (both testnets by default). Pay either one.
+The same object is sent base64-encoded in the `PAYMENT-REQUIRED` header. Send the payment in
+`PAYMENT-SIGNATURE`; it is verified, the route runs, and it is settled only if the route answered
+below 400. The receipt comes back in `PAYMENT-RESPONSE` (`{success, transaction, network, payer}`).
 
 ```json
 {
-  "x402Version": 1,
+  "x402Version": 2,
   "error": "Payment required — pay in USDC on Base or Solana; your client picks the rail.",
   "resource": {
     "url": "http://localhost:4039/attest",
@@ -204,21 +207,20 @@ Dual-rail: `accepts` always lists **both** USDC on Base and USDC on Solana. Pay 
   },
   "accepts": [
     {
-      "scheme": "exact", "network": "base-sepolia", "maxAmountRequired": "1000",
-      "resource": "http://localhost:4039/attest",
-      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
+      "scheme": "exact", "network": "eip155:84532", "amount": "1000",
       "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
       "maxTimeoutSeconds": 60, "extra": { "name": "USDC", "version": "2" }
     },
     {
-      "scheme": "exact", "network": "solana", "maxAmountRequired": "1000", "amount": "1000",
-      "resource": "http://localhost:4039/attest",
+      "scheme": "exact", "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", "amount": "1000",
+      "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
       "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
       "maxTimeoutSeconds": 60,
-      "extra": { "feePayer": "2wKupLR9q6wXYppw8Gr2NvWxKBUqm4PPJKkQfoxHDBg4", "name": "USDC", "decimals": 6 }
+      "extra": { "feePayer": "<the facilitator's fee payer>" }
     }
-  ]
+  ],
+  "extensions": { "bazaar": { "info": { "input": { … }, "output": { … } }, "schema": { … } } }
 }
 ```
 
@@ -229,11 +231,11 @@ Dual-rail: `accepts` always lists **both** USDC on Base and USDC on Solana. Pay 
 | `PER_CALL_CAP` / `SESSION_CAP` / `CALL_CAP` / `TOOL_NOT_ALLOWED` | 402 | the agent's own spending policy blocked the call before signing |
 | `RAIL_UNAVAILABLE` | 502 | the requested rail is not in the upstream's `accepts` |
 | `NO_USABLE_RAIL` | 402 | the upstream's rails and this agent's keys don't overlap |
-| `NO_WALLET` | 401 | `PRIVATE_KEY` is unset, so the EVM rail cannot sign |
+| `NO_WALLET` | 401 | `PRIVATE_KEY` (EVM) or `SOLANA_PRIVATE_KEY` (Solana) is unset, so that rail cannot sign |
 | `SOLANA_PAYMENT_FAILED` | 501 | the Solana payment could not be built or signed |
 | `UPSTREAM_UNREACHABLE` | 502 | the merchant's base URL did not answer |
-| `MALFORMED_CHALLENGE` | 502 | the upstream returned 402 with no `accepts[]` |
-| `PAYMENT_FAILED` | 502 | signing or settlement failed |
+| `MALFORMED_CHALLENGE` | 502 | the upstream returned 402 without an x402 `PaymentRequired` or with no `accepts[]` |
+| `PAYMENT_FAILED` | 502 | the EVM payment could not be signed, or the paid request could not be sent |
 | `UPSTREAM_ERROR` | *upstream's* | the merchant returned an error; its status and body are passed through |
 | `UNKNOWN_TOOL` | 404 | no tool by that name in the registry |
 | `INVALID_REQUEST` | 400 | malformed `/verify` body |

@@ -63,7 +63,7 @@ function describe(schema: ZodTypeAny, spec: ToolInput): ZodTypeAny {
   return spec.description ? schema.describe(spec.description) : schema;
 }
 
-const server = new McpServer({ name: "x402-mcp-commerce", version: "0.1.0" });
+const server = new McpServer({ name: "x402-mcp-commerce", version: "0.2.0" });
 
 // ───────────────────────────────────────────────────────── built-in tools ───
 

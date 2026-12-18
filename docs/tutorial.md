@@ -43,7 +43,7 @@ rail default: auto   wallets held: none
   …
 
 browse_catalog → free — artifact keys: store,items,sandbox
-book_table → blocked: {"error":"NO_USABLE_RAIL","message":"book_table: upstream offers base-sepolia, solana but this agent holds keys for no rail"}
+book_table → blocked: {"error":"NO_USABLE_RAIL","message":"book_table: upstream offers eip155:84532, solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1 but this agent holds keys for no rail"}
 ```
 
 That last line is the system working: no key, no payment, and a message that says exactly why.
@@ -120,8 +120,8 @@ X402_RAIL=solana
 X402_RAIL_BOOK_TABLE=evm
 ```
 
-The Solana rail signs an SPL `transferChecked`. The facilitator's sponsor pays the SOL network
-fee, so the agent's wallet needs USDC and no SOL. Use a dedicated RPC — the public endpoint is
+The Solana rail signs an SPL `transferChecked`. The facilitator's fee payer (`extra.feePayer` in
+the upstream's 402) pays the SOL network fee, so the agent's wallet needs USDC and no SOL. Use a dedicated RPC — the public endpoint is
 heavily rate limited.
 
 Try both explicitly:
@@ -169,12 +169,11 @@ against the sandbox first.
 - **EVM**: the upstreams decide their own network. Your client signs whatever their 402 asks for.
 - **Solana**: set a dedicated `SOLANA_RPC_URL`.
 - For the inspector's own paid route, set `PAY_TO_ADDRESS` / `SOLANA_PAY_TO_ADDRESS` to wallets
-  you control and a real `SIGNING_SECRET`. The default facilitator `https://x402.org/facilitator`
-  lists only test networks, so for `NETWORK=base` set
-  `FACILITATOR_URL=https://facilitator.payai.network`. Solana already defaults to mainnet there:
-  set `SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww` (the default `2wKup...` is the
-  devnet sponsor) or use `SOLANA_NETWORK=devnet`. Re-check with `curl <facilitator>/supported`.
-- On the EVM rail `x402-fetch` refuses any single payment above 0.10 USDC, whatever
-  `MAX_PER_CALL_USD` says.
+  you control and a real `SIGNING_SECRET`. Set `NETWORK=base`: both rails move to mainnet
+  (Solana follows unless `SOLANA_NETWORK` is set) and the default facilitator becomes
+  `https://facilitator.payai.network`, which settles both and supplies the Solana fee payer
+  (`https://x402.org/facilitator` settles only Base Sepolia and Solana Devnet).
+- `MAX_PER_CALL_USD` is the per-payment ceiling on both rails: the v2 x402 client's own $1
+  default cap is switched off, and the old v1 `x402-fetch` 0.10 USDC ceiling is gone.
 - Keep `POST /tools/:name` off the public internet, or behind your own auth. It is free to call
   and it spends *your* wallet.

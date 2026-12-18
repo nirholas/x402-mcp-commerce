@@ -26,7 +26,7 @@ npx tsx examples/agent-client.ts
 
 Requires Node 22.20 or newer (or 24.5+). `PRIVATE_KEY` should be a throwaway key funded with Base Sepolia USDC ([faucet](https://faucet.circle.com)).
 
-To use it from Claude Desktop, merge [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json) into your config, set the absolute path and the env block, and restart. The package is also published, so `npx @nirholas/x402-mcp-commerce` starts the same stdio server (version 0.1.0 on npm, which may lag this repository). The MCP server reads only the process environment: `.env` is loaded by the HTTP inspector (`npm run dev`, port 4039), not by `npm run mcp`.
+To use it from Claude Desktop, merge [`examples/claude_desktop_config.json`](examples/claude_desktop_config.json) into your config, set the absolute path and the env block, and restart. The package is also published, so `npx @nirholas/x402-mcp-commerce` starts the same stdio server (the npm release may lag this repository; 0.1.0 still speaks x402 v1). The MCP server reads only the process environment: `.env` is loaded by the HTTP inspector (`npm run dev`, port 4039), not by `npm run mcp`.
 
 ## Tools
 
@@ -56,7 +56,7 @@ The price column is a hint from the registry. The price in the upstream's 402 is
   "paid": true,
   "rail": { "requested": "auto", "used": "evm" },
   "artifact": { "...": "whatever the merchant returned" },
-  "receipt": { "success": true, "network": "base-sepolia", "transaction": "0x...", "payer": "0x..." },
+  "receipt": { "success": true, "network": "eip155:84532", "transaction": "0x...", "payer": "0x..." },
   "price": { "usd": 0.01, "atomic": "10000", "asset": "0x036C..." }
 }
 ```
@@ -75,11 +75,11 @@ Later layers win:
 | Per tool, from env | env | `X402_RAIL_BOOK_TABLE=evm` |
 | Per call | the model | `book_table({ ..., rail: "solana" })` |
 
-`auto` takes a rail this process holds a key for, EVM first. A requested rail is honoured strictly: if the upstream's `accepts` does not list it, the call fails with `RAIL_UNAVAILABLE` instead of paying on the other one. The EVM rail signs an EIP-3009 authorization with a viem account. The Solana rail signs an SPL `transferChecked` and needs `extra.feePayer` in the upstream's 402, so the facilitator sponsors the network fee and the wallet needs USDC but no SOL.
+`auto` takes a rail this process holds a key for, EVM first. A requested rail is honoured strictly: if the upstream's `accepts` does not list it, the call fails with `RAIL_UNAVAILABLE` instead of paying on the other one. Payments are made with the official x402 client (`@x402/fetch` with the `exact` schemes from `@x402/evm` and `@x402/svm`): the EVM rail signs an EIP-3009 authorization with a viem account, the Solana rail signs an SPL `transferChecked` and needs `extra.feePayer` in the upstream's 402, so the facilitator pays the network fee and the wallet needs USDC but no SOL. Upstreams on x402 v2 (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE`, CAIP-2 networks such as `eip155:84532`) and upstreams still on v1 (`X-PAYMENT`, `base-sepolia`) are both paid.
 
 ## Spending caps
 
-Checked before any payment is signed. A call that passes the check holds its amount against the caps until it finishes, so parallel tool calls cannot overshoot `MAX_SESSION_USD` or `MAX_CALLS`. A payment that settled counts even if the upstream then answers with an error (suite services settle before they run the route), and the error message says so.
+Checked before any payment is signed, in the x402 client's `onBeforePaymentCreation` hook, against the amount of the requirement about to be signed. A call that passes the check holds its amount against the caps until it finishes, so parallel tool calls cannot overshoot `MAX_SESSION_USD` or `MAX_CALLS`. Suite services on x402 v2 settle only after the route answered below 400, so a rejected request comes back without a receipt and is not counted. A payment that did settle counts even if the upstream then answers with an error (a route that settles before it runs, or a v1 upstream), and the error message says so.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -109,7 +109,7 @@ A blocked call returns the cap that stopped it and the current spend, so the mod
 
 `POST /tools/:name` runs a tool and spends this agent's wallet. It has no authentication and the server listens on all interfaces, so run the inspector only on a trusted network or behind your own auth.
 
-The merchant side of `/attest` defaults to `base-sepolia` and to Solana mainnet (`SOLANA_NETWORK=mainnet-beta`), with the public suite pay-to addresses and a fee payer of `2wKup...`, which is the PayAI devnet sponsor. For Solana mainnet set `SOLANA_FEE_PAYER=CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww` (the sponsor PayAI's `/supported` lists for `solana`) or use `SOLANA_NETWORK=devnet`. The default Base facilitator, `https://x402.org/facilitator`, lists only test networks, so `NETWORK=base` needs `FACILITATOR_URL=https://facilitator.payai.network`. Both lists were checked on 2026-12-10; re-check with `curl <facilitator>/supported`. Set your own `PAY_TO_ADDRESS` and `SOLANA_PAY_TO_ADDRESS`, or payments go to the suite's public wallets.
+The merchant side of `/attest` speaks x402 v2: the 402 carries the `PaymentRequired` object in the `PAYMENT-REQUIRED` header (and as the body), the payment arrives in `PAYMENT-SIGNATURE`, and the receipt goes back in `PAYMENT-RESPONSE`. It verifies the payment, runs the route, and settles only if the route answered below 400. Both rails default to testnets: Base Sepolia (`eip155:84532`) and Solana Devnet (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`); Solana follows `NETWORK` unless `SOLANA_NETWORK` is set, so `NETWORK=base` moves both to mainnet. One facilitator settles both rails (`FACILITATOR_URL`; unset, `https://x402.org/facilitator` on testnets and `https://facilitator.payai.network` on mainnet), and the Solana fee payer comes from its `/supported` list. Set your own `PAY_TO_ADDRESS` and `SOLANA_PAY_TO_ADDRESS`, or payments go to the suite's public wallets.
 
 ## FAQ
 
@@ -123,11 +123,11 @@ It signs with a key held in the server's environment, within `MAX_PER_CALL_USD`,
 
 ### Which networks and tokens does it pay with?
 
-Whatever the upstream's 402 asks for, as long as it is an `exact` scheme entry on a Base network (`base`, `base-sepolia`) or a Solana network (names starting `solana`). The amount is read as USD with the 402's `extra.decimals` (default 6) and the token address is not checked against a USDC list, so only point tools at upstreams you trust.
+Whatever the upstream's 402 asks for, as long as it is an `exact` scheme entry on an EVM network (`eip155:*`, or v1 `base` / `base-sepolia`) or a Solana network (`solana:*`, or v1 names starting `solana`). The x402 client accepts only assets it knows (USDC and the other default assets of `@x402/evm` and `@x402/svm`); the amount is read as USD with the 402's `extra.decimals` (default 6). Only point tools at upstreams you trust.
 
 ### Is there a limit per payment beyond MAX_PER_CALL_USD?
 
-On the EVM rail, yes: `x402-fetch` refuses any payment above 0.10 USDC ("Payment amount exceeds maximum allowed"), so a higher `MAX_PER_CALL_USD` does not raise that ceiling. The Solana rail is bounded only by the caps.
+No. The x402 v1 `x402-fetch` client refused any EVM payment above 0.10 USDC; the v2 client's own $1 default cap is switched off here, so `MAX_PER_CALL_USD` (and the session and call caps) bound every payment on both rails.
 
 ### How do I add a merchant?
 
@@ -139,7 +139,7 @@ The spend is recorded in the ledger and counted against the caps, and the tool e
 
 ### How is this different from the x402 clients?
 
-The clients (`x402-fetch` and friends) sign one request. This server adds a tool registry, MCP transport, rail selection, cumulative caps and a ledger around them.
+The clients (`@x402/fetch` and friends) sign one request. This server adds a tool registry, MCP transport, rail selection, cumulative caps and a ledger around them.
 
 ### Does it work with models other than Claude?
 

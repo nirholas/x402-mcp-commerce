@@ -81,9 +81,11 @@
     <h2>Paying</h2>
     <p>Call a paid route with no payment and you get an HTTP <code>402</code> whose
        <code>accepts</code> array lists both rails (USDC on Base, USDC on Solana) plus the route's
-       <code>outputSchema</code> &mdash; the exact request shape to send and the response shape you get back.
-       Retry with an <code>X-PAYMENT</code> header and the artifact comes back in the same response.</p>
-<pre><code>const fetchWithPay = wrapFetchWithPayment(fetch, account);
+       <code>extensions.bazaar</code> schema &mdash; the exact request shape to send and the response shape you get back.
+       Retry with a <code>PAYMENT-SIGNATURE</code> header (x402 v2) and the artifact comes back in the same response.
+       The payment settles only if the route answers below 400.</p>
+<pre><code>const client = new x402Client().register("eip155:*", new ExactEvmScheme(account));
+const fetchWithPay = wrapFetchWithPayment(fetch, client);   // @x402/fetch
 const res = await fetchWithPay("http://localhost:4039/attest");</code></pre>
   </section>
 
@@ -98,7 +100,7 @@ const res = await fetchWithPay("http://localhost:4039/attest");</code></pre>
   </section>
 
   <footer>
-    x402-mcp-commerce &middot; x402 v1 &middot; <a href="https://github.com/nirholas/x402-mcp-commerce">github.com/nirholas/x402-mcp-commerce</a>
+    x402-mcp-commerce &middot; x402 v2 &middot; <a href="https://github.com/nirholas/x402-mcp-commerce">github.com/nirholas/x402-mcp-commerce</a>
   </footer>
 </div>
 </body>
